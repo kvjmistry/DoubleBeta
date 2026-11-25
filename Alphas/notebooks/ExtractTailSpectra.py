@@ -216,7 +216,7 @@ peak_maxlen     = 10               # Maximum number of samples above threshold i
 tc              = 25e-3            # Constant to convert from samples to time or vice versa. 
 noise_sigma     = 4                # How many STD above noise for the single PEs to be
 
-noise_lim       = 0, 90            # Time window to calculate the noise baseline
+noise_lim       = list([0, 90])    # Time window to calculate the noise baseline
 cath_lim        = 2600, 2600       # Start/end window for cathode events
 trig_time       = 1600             # Expected time of the S2
 S1_lim          = list([0, 100])   # The search window for single PEs for S1 incl the S1
@@ -227,6 +227,7 @@ S2_window       = 1585, 1800       # Window to search for S2
 S2_height       = 8                # Height to search for S2s
 buffer_len      = 2600             # The length of the buffer window
 S2_lim          = 1650, buffer_len # S2 time window search
+S1_pad          = 0.25             # Time to search for PEs just before the S1
 
 dead_pmts = []
 
@@ -285,7 +286,6 @@ datasipm = load_db.DataSiPM(detector_db, RUN_NUMBER)
 datapmt  = load_db.DataPMT(detector_db,  RUN_NUMBER)
 
 data = []
-noise_df = []
 
 # Loop over the events
 with tb.open_file(filename) as file:
@@ -326,11 +326,13 @@ with tb.open_file(filename) as file:
         S2 = S2 + int(S2_window[0]/tc)
 
         # Search window for single PEs after the S1 peak
-        S1_lim[0] = S1[0]*tc - 0.25 # search for PEs 250ns before S1
-        S1_lim[1] = S2[0]*tc - 30   # search up to 30 mus before S2
+        S1_lim[0] = S1[0]*tc - S1_pad # Search for PEs 250ns before S1
+        S1_lim[1] = S2[0]*tc - 30     # Search up to 30 mus before S2
 
         # Calculate the noise of the PMT within the window
+        # Use an adjustable window based on where the S1 is
         noise = []
+        noise_lim[1] = S1[0]*tc - 5
         for pmt_no, wf in enumerate(wfs):
             noise.append(noise_sigma*np.std(wf[int(noise_lim[0]/tc):int(noise_lim[1]/tc)]))
 
@@ -355,10 +357,31 @@ with tb.open_file(filename) as file:
             pass_flag_deconv = True
 
         event_df_list = []
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode"))
+        S1_df      = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1")
+        S2_grass   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
+        noise_df   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
+        cathode_df = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
+        
+        # Correct the peak times
+        time_cols = ["peak_time"]
+
+        windows = {
+            "S1":        (S1_df,      S1_lim[0] + S1_pad),
+            "S2_tail":   (S2_grass,   S2_lim[0]),
+            "noise":     (noise_df,   noise_lim[0]),
+            "cathode":   (cathode_df, cath_lim[0]),
+        }
+
+        for df, start in windows.values():
+            df[time_cols] = df[time_cols] - start
+
+        # Combine to the dataframe
+        event_df_list.append(S1_df)
+        event_df_list.append(S2_grass)
+        event_df_list.append(noise_df)
+        event_df_list.append(cathode_df)
+        
+        # Merge all the dataframes together
         event_df_list_merge = pd.concat([d for d in event_df_list if len(d)], ignore_index=True)
 
         # Check for extra S1/S2 peaks in S1 region
