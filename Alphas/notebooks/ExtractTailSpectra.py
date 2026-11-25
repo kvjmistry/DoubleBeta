@@ -7,11 +7,10 @@ import tables as tb
 import os
 from scipy.signal import find_peaks
 import sys
-from datetime import datetime
 from scipy.interpolate import interp1d
-from scipy.optimize import curve_fit
 from scipy.stats import trim_mean
 
+# Sums the waveform
 def sum_wf(wfs):
     element_wise_sum = np.zeros_like(wfs[0])
 
@@ -21,7 +20,7 @@ def sum_wf(wfs):
 
     return element_wise_sum
 
-
+# Function to get peaks and their charge in a window
 def get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, pad, window, event, tc, label):
     """
     thr_split   : gaps of up to this many samples below threshold are merged (0 = strict)
@@ -142,10 +141,10 @@ def CorrectDeconvBaseline(t_pmt, tmin, tmax, interps, wfs):
     return wfs
 
 # Function to get the mean and standard deviation of the baseline correction at grass lim start
-def GetInterpParams(interps, grass_lim):
+def GetInterpParams(interps, window):
     interp_amp = np.array([])
     for interp in interps:
-        interp_amp = np.append(interp_amp, interp(grass_lim[0]))
+        interp_amp = np.append(interp_amp, interp(window[0]))
 
     mean_interp_amp=np.mean(interp_amp)
     std_interp_amp = np.std(interp_amp)
@@ -206,83 +205,76 @@ RUN_NUMBER= int(sys.argv[2])
 base_name = os.path.basename(filename)  # Extracts 'run_13852_0000_ldc1_trg0.waveforms.h5'
 outfilename = base_name.replace(".waveforms", "_filtered")
 
-useRaw = False # dont really do the analysis with raw waveforms anymore
-mask=False
+# Turn off auto masking in deconv function
+# It messes with the PMT indexing in this script
+mask   = False
 
-thr_split   = 2      # maximum number of samples allowed to be below threshold to consider it a peak
-peak_minlen = 2      # minimum number of samples above threshold in a peak
-peak_maxlen = 10     # maximum number of samples above threshold in a peak
-half_window = 4      # number of samples to each side of a peak maximum to integrate
-tc          = 25e-3  # constant to convert from samples to time or vice versa. 
-noise_sigma = 4      # how many STD above noise for the single PEs to be
-cath_lim    = 2600, 2600 # start/end window for cathode events
-trig_time   = 1600   # Expected time of the S2
-S1_lim   = list([0, 100]) # The search window for single PEs for S1 incl the S1
-S2_rebin_height = 0.6 # for a rebinned waveform, check for small S2 signals with this amplitude
+# Default parameters
+thr_split       = 2                # Maximum number of samples allowed to be below threshold to consider it a peak
+peak_minlen     = 2                # Minimum number of samples above threshold in a peak
+peak_maxlen     = 10               # Maximum number of samples above threshold in a peak
+tc              = 25e-3            # Constant to convert from samples to time or vice versa. 
+noise_sigma     = 4                # How many STD above noise for the single PEs to be
+
+noise_lim       = 0, 90            # Time window to calculate the noise baseline
+cath_lim        = 2600, 2600       # Start/end window for cathode events
+trig_time       = 1600             # Expected time of the S2
+S1_lim          = list([0, 100])   # The search window for single PEs for S1 incl the S1
+S1_height       = 4                # Height to search for S1s
+S1_window       = 100, 1585        # Window to search for S1
+S2_rebin_height = 0.6              # For a rebinned waveform, check for small S2 signals with this amplitude
+S2_window       = 1585, 1800       # Window to search for S2
+S2_height       = 8                # Height to search for S2s
+buffer_len      = 2600             # The length of the buffer window
+S2_lim          = 1650, buffer_len # S2 time window search
 
 dead_pmts = []
 
 # LPR Argon Nominal, short buffer
 if (RUN_NUMBER == 13850 or RUN_NUMBER == 14180):
-    buffer_len  = 2000             # The length of the buffer window
-    grass_lim   = 1050, buffer_len # time window in mus in which to search for single pes
-    noise_lim   = 0, 90            # time window to calculate the noise baseline
-    S1_window   = 100, 985         # window to search for S1
-    S1_height   = 10
+    buffer_len  = 2000
+    S2_lim      = 1050, buffer_len
+    S1_window   = 100, 985
+    S2_window   = 985, 1200
     cath_lim    = 1785, 1860 
     trig_time   = 1000
-    dead_pmts = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
+    dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
 
 # LPR Argon no circulation
 elif (RUN_NUMBER == 13859):
     buffer_len  = 2000
-    grass_lim   = 1300, buffer_len # grass lim search window longer beacuse of signal size
-    noise_lim   = 0, 90
+    # option for grass lim in case we run out of memory for no circ run
+    # S2_lim      = 1300, buffer_len 
+    
+    # Use default argon params
+    S2_lim      = 1050, buffer_len 
+
     S1_window   = 100, 985
-    S1_height   = 10
     cath_lim    = 1785, 1860 
     trig_time   = 1000
-    dead_pmts = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
+    dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
 
 # LPR Xe nominal (14498) and LPR Xe hot getter (14780)
 elif (RUN_NUMBER == 14498 or RUN_NUMBER == 14780):
-    buffer_len  = 2600
-    grass_lim   = 1650, buffer_len
-    noise_lim   = 0, 90
-    S1_window   = 100, 1585
-    S1_height   = 4
     dead_pmts = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
 
 # HPR Xe nominal and other conditions with same buffer sizes
 elif (RUN_NUMBER == 16156 or RUN_NUMBER == 16168 or RUN_NUMBER == 16169 or RUN_NUMBER == 16170 or RUN_NUMBER == 16171): 
-    buffer_len  = 2600
-    grass_lim   = 1650, buffer_len
-    noise_lim   = 0, 90
-    S1_window   = 100, 1585
-    S1_height   = 4
     dead_pmts = [39, 36, 42, 46] 
 
 # HPR Xe longer buffer
 elif (RUN_NUMBER == 16167): 
     buffer_len  = 3200
-    grass_lim   = 1650, buffer_len
-    noise_lim   = 0, 90
-    S1_window   = 100, 1585
-    S1_height   = 4
     cath_lim    = 3050, buffer_len # The cathode peak should be basically right to the end of the buffer
-    dead_pmts = [39, 36, 42, 46] 
+    dead_pmts   = [39, 36, 42, 46] 
 
 # HPR Xe S1 run
 elif (RUN_NUMBER == 16174): 
-    buffer_len  = 2600
-    grass_lim   = 1650, buffer_len
-    noise_lim   = 0, 1550
     S1_window   = 0, 2600
-    S1_height   = 4
-    dead_pmts = [39, 36, 42, 46] 
+    dead_pmts   = [39, 36, 42, 46] 
 
 else:
-    raise Exception("Could not find init params for the run. Please Check") 
+    raise Exception("Could not find init params for the run. Please check the inputs") 
 
 # Deconvolution function
 deconv = deconv_pmt("next100", RUN_NUMBER, 62400, mask=mask)
@@ -290,7 +282,7 @@ deconv = deconv_pmt("next100", RUN_NUMBER, 62400, mask=mask)
 # Load in the database for SiPMs
 detector_db = "next100"
 datasipm = load_db.DataSiPM(detector_db, RUN_NUMBER)
-datapmt = load_db.DataPMT(detector_db, RUN_NUMBER)
+datapmt  = load_db.DataPMT(detector_db,  RUN_NUMBER)
 
 data = []
 noise_df = []
@@ -330,6 +322,9 @@ with tb.open_file(filename) as file:
         S1, _ = find_peaks(wfs_sum[ int(S1_window[0]/tc):int(S1_window[1]/tc)], height=S1_height, distance=10/tc)
         S1 = S1 + int(S1_window[0]/tc)
 
+        S2, _ = find_peaks(wfs_sum[ int(S2_window[0]/tc):int(S2_window[1]/tc)], height=S2_height, distance=50/tc)
+        S2 = S2 + int(S2_window[0]/tc)
+
         # Search window for single PEs after the S1 peak
         S1_lim[0] = S1[0]*tc - 0.25 # search for PEs 250ns before S1
         S1_lim[1] = S2[0]*tc - 30   # search up to 30 mus before S2
@@ -341,10 +336,10 @@ with tb.open_file(filename) as file:
 
         # Interpolation of the baseline
         interps = GetBaselineInterp(times, wfs)
-        mean_interp_amp, std_interp_amp = GetInterpParams(interps, grass_lim)
+        mean_interp_amp, std_interp_amp = GetInterpParams(interps, S2_lim)
 
         # Correct the waveforms
-        wfs = CorrectDeconvBaseline(times, grass_lim[0], buffer_len, interps, wfs) # Correct baseline to the end of the waveform
+        wfs = CorrectDeconvBaseline(times, S2_lim[0], buffer_len, interps, wfs) # Correct baseline to the end of the waveform
         
         # corrected summed waveform
         wfs_sum_cor = sum_wf(wfs)
@@ -352,7 +347,7 @@ with tb.open_file(filename) as file:
         # Search in the grass windows
         # Check the baseline, if we got something really negative
         # then the deconvolution likely failed, so skip grass calculation
-        min_baseline = min(wfs_sum_cor[int((grass_lim[0]-50)/tc):int((grass_lim[0]+100)/tc)])
+        min_baseline = min(wfs_sum_cor[int((S2_lim[0]-50)/tc):int((S2_lim[0]+100)/tc)])
         if (min_baseline < -5):
             pass_flag_deconv = False
             print("Problem with deconvolution, flagging event", min_baseline)
@@ -360,17 +355,17 @@ with tb.open_file(filename) as file:
             pass_flag_deconv = True
 
         event_df_list = []
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,       evt_id, tc, "S1"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, grass_lim,    evt_id, tc, "S2_tail"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim,    evt_id, tc, "noise"))
-        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,     evt_id, tc, "cathode"))
+        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1"))
+        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail"))
+        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise"))
+        event_df_list.append(get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode"))
         event_df_list_merge = pd.concat([d for d in event_df_list if len(d)], ignore_index=True)
 
         # Check for extra S1/S2 peaks in S1 region
         pass_flag_S1_grass = Check_for_Peaks_in_Grass(wfs_sum, S1_lim, S1_height, S2_rebin_height)
 
         # Check for extra S1/S2 peaks in S2 region
-        pass_flag_S2_grass = Check_for_Peaks_in_Grass(wfs_sum, grass_lim, S1_height, S2_rebin_height)
+        pass_flag_S2_grass = Check_for_Peaks_in_Grass(wfs_sum, S2_lim, S1_height, S2_rebin_height)
 
         # Check for extra S1/S2 peaks in noise region
         pass_flag_noise = Check_for_Peaks_in_Grass(wfs_sum, noise_lim, S1_height, S2_rebin_height)
