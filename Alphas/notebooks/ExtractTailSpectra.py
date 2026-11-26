@@ -194,7 +194,6 @@ def Check_for_Peaks_in_Grass(wfs_sum, window, S1_height, S2_rebin_height):
         print(f"Found peaks in the grass region, flagging event, n S1/S2 in grass = {len(peaks_filt)}")
         print("S1:", peaks*tc + window[0])
         print("S2:", peaks_rebin*tc + window[0])
-        print("Done")
         flag = True # I am setting this to true to turn this off. Will rely on the IC to find S2s
 
     return flag
@@ -271,7 +270,7 @@ elif (RUN_NUMBER == 16167):
     dead_pmts   = [39, 36, 42, 46] 
 
 # HPR Xe S1 run
-elif (RUN_NUMBER == 16174): 
+elif (RUN_NUMBER == 16173 or RUN_NUMBER == 16174): 
     S1_window   = 0, 2600
     S1_only     = True
     S1_lim      = list([0, buffer_len])
@@ -279,6 +278,10 @@ elif (RUN_NUMBER == 16174):
 
 else:
     raise Exception("Could not find init params for the run. Please check the inputs") 
+
+if (S1_only):
+    print("Running params for S2 only run!!")
+
 
 # Deconvolution function
 deconv = deconv_pmt("next100", RUN_NUMBER, 62400, mask=mask)
@@ -331,6 +334,19 @@ with tb.open_file(filename) as file:
         if (not S1_only):
             S2, _ = find_peaks(wfs_sum[ int(S2_window[0]/tc):int(S2_window[1]/tc)], height=S2_height, distance=50/tc)
             S2 = S2 + int(S2_window[0]/tc)
+
+        if (len(S1) != 1):
+            print("No S1 or too many S1s!")
+            continue
+
+        if (S1[0]*tc < 100):
+            print("S1 too early, dropping event")
+            continue
+
+        if (not S1_only):
+            if (len(S2) != 1):
+                print("No S2 or too many S2s!")
+                continue
 
         # Search window for single PEs after the S1 peak
         S1_lim[0] = S1[0]*tc - S1_pad # Search for PEs 250ns before S1
@@ -394,12 +410,12 @@ with tb.open_file(filename) as file:
         # Combine to the dataframe
         if (not S1_only):
             event_df_list.append(S1_df)
-        else:
-            event_df_list.append(S1_df)
             event_df_list.append(S2_grass)
             event_df_list.append(noise_df)
             event_df_list.append(cathode_df)
-        
+        else:
+            event_df_list.append(S1_df)
+            
         # Merge all the dataframes together
         event_df_list_merge = pd.concat([d for d in event_df_list if len(d)], ignore_index=True)
 
@@ -421,17 +437,17 @@ with tb.open_file(filename) as file:
 
         # Skip some checks if we have S1 only run or all 
         if (not S1_only):
-            event_df_list_merge["pass_deconv"]   = True
-            event_df_list_merge["pass_base"]     = True
-            event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
-            event_df_list_merge["pass_S2_grass"] = True
-            event_df_list_merge["pass_noise"]    = pass_flag_noise
-        else:
-            # Set any global fail flags
             event_df_list_merge["pass_deconv"]   = pass_flag_deconv
             event_df_list_merge["pass_base"]     = pass_flag_baseline
             event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
             event_df_list_merge["pass_S2_grass"] = pass_flag_S2_grass
+            event_df_list_merge["pass_noise"]    = pass_flag_noise
+        else:
+            # Set any global fail flags
+            event_df_list_merge["pass_deconv"]   = True
+            event_df_list_merge["pass_base"]     = True
+            event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
+            event_df_list_merge["pass_S2_grass"] = True
             event_df_list_merge["pass_noise"]    = pass_flag_noise
 
         data.append(event_df_list_merge)
@@ -440,6 +456,8 @@ with tb.open_file(filename) as file:
     data     = pd.concat([d for d in data if len(d)], ignore_index=True)
 
 print(data)
+print(f"Number of saved events: {len(data.event.unique())}")
+print(f"Saved events: {data.event.unique()}")
 
 # outdir = f"/media/argon/HDD_8tb/Krishan/NEXT100Data/alpha/filtered/{RUN_NUMBER}/"
 # os.makedirs(outdir, exist_ok=True)
