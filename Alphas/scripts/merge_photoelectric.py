@@ -28,4 +28,4 @@ with pd.HDFStore(f"{file_out}_merged.h5", mode='w', complevel=5, complib='zlib')
     store.put('MC/particles', dfs, format='table')
 
 
-for f in $(ls /home/argon/Projects/Krishan/DoubleBeta/Alphas/photoelectric/); do cat ${f}/photoelectric.txt >> ${f}/photoelectric_merged.txt; done
+# for f in $(ls /home/argon/Projects/Krishan/DoubleBeta/Alphas/photoelectric/); do cat ${f}/photoelectric.txt >> ${f}/photoelectric_merged.txt; done

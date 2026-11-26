@@ -62,15 +62,14 @@ def get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 
             # Integrate the full pulse, extended by pad samples either side
             lo     = max(s - pad, 0)
             hi     = min(e + pad, nsamp)
-            pe_int = wf[lo:hi].sum() * tc
+            pe_int = wf[lo:hi].sum()
 
             # Middle of the pulse and its width in time
-            mid_idx   = (s + e - 1) / 2
-            peak_time = mid_idx * tc + window[0]
+            # mid_idx   = (s + e - 1) / 2
+            # peak_time = mid_idx * tc + window[0] # for mean peak time 
+            peak_time = (np.argmax(wf[s:e]) + s)*tc + window[0]
             peak_wid  = width_samples * tc
             peak_height = wf[s:e].max()
-            int_start = lo * tc + window[0]
-            int_end   = (hi - 1) * tc + window[0]
 
             rows.append({
                 "event": event,
@@ -79,8 +78,6 @@ def get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 
                 "peak_time": peak_time,
                 "peak_width": peak_wid,
                 "peak_height": peak_height,
-                "int_start": int_start,
-                "int_end": int_end,
                 "win_start": window[0],
                 "win_end": window[1],
                 "noise_thr": noise[pmt_no],
@@ -182,7 +179,6 @@ def Check_for_Peaks_in_Grass(wfs_sum, window, S1_height, S2_rebin_height):
 
     flag=True
     tc=25e-3
-    
     # Look in the window for large peaks that could be other S1/S2 pulses. 
     # This will mess up the reconstruction
     peaks, _ = find_peaks(wfs_sum[ int(window[0]/tc):int(window[1]/tc)], height=S1_height, distance=30/tc)
@@ -196,7 +192,10 @@ def Check_for_Peaks_in_Grass(wfs_sum, window, S1_height, S2_rebin_height):
 
     if (len(peaks_filt) > 0):
         print(f"Found peaks in the grass region, flagging event, n S1/S2 in grass = {len(peaks_filt)}")
-        flag = False
+        print("S1:", peaks*tc + window[0])
+        print("S2:", peaks_rebin*tc + window[0])
+        print("Done")
+        flag = True # I am setting this to true to turn this off. Will rely on the IC to find S2s
 
     return flag
 
@@ -210,9 +209,9 @@ outfilename = base_name.replace(".waveforms", "_filtered")
 mask   = False
 
 # Default parameters
-thr_split       = 2                # Maximum number of samples allowed to be below threshold to consider it a peak
+thr_split       = 1                # Maximum number of samples allowed to be below threshold to consider it a peak
 peak_minlen     = 2                # Minimum number of samples above threshold in a peak
-peak_maxlen     = 10               # Maximum number of samples above threshold in a peak
+peak_maxlen     = 20               # Maximum number of samples above threshold in a peak
 tc              = 25e-3            # Constant to convert from samples to time or vice versa. 
 noise_sigma     = 4                # How many STD above noise for the single PEs to be
 
@@ -228,13 +227,15 @@ S2_height       = 8                # Height to search for S2s
 buffer_len      = 2600             # The length of the buffer window
 S2_lim          = 1650, buffer_len # S2 time window search
 S1_pad          = 0.25             # Time to search for PEs just before the S1
+S1_only         = False            # Flag to check if we are running over an S1 only event or not
 
 dead_pmts = []
 
 # LPR Argon Nominal, short buffer
-if (RUN_NUMBER == 13850 or RUN_NUMBER == 14180):
+if (RUN_NUMBER == 13850 or RUN_NUMBER == 13852 or RUN_NUMBER == 14180):
     buffer_len  = 2000
     S2_lim      = 1050, buffer_len
+    S1_height   = 10
     S1_window   = 100, 985
     S2_window   = 985, 1200
     cath_lim    = 1785, 1860 
@@ -272,6 +273,8 @@ elif (RUN_NUMBER == 16167):
 # HPR Xe S1 run
 elif (RUN_NUMBER == 16174): 
     S1_window   = 0, 2600
+    S1_only     = True
+    S1_lim      = list([0, buffer_len])
     dead_pmts   = [39, 36, 42, 46] 
 
 else:
@@ -297,9 +300,12 @@ with tb.open_file(filename) as file:
         evt_id = evt_info[evt_no][0]
         print("On event: ", evt_no, " (", evt_id, ")")
 
-        ######## ADD EVENT FILTER CHECK HERE
-
         _, ts = evt_info[evt_no]
+
+        # ######## ADD EVENT FILTER CHECK HERE
+        # good_events = [  2,  58,  65,  86, 100, 121, 177, 184, 240, 254, 310, 359, 366, 373, 408, 415, 513, 548, 569, 583, 597]
+        # if (evt_id not in good_events):
+        #     continue
 
         # Deconvolve the PMT signal
         wfs = deconv(wfs)
@@ -322,12 +328,15 @@ with tb.open_file(filename) as file:
         S1, _ = find_peaks(wfs_sum[ int(S1_window[0]/tc):int(S1_window[1]/tc)], height=S1_height, distance=10/tc)
         S1 = S1 + int(S1_window[0]/tc)
 
-        S2, _ = find_peaks(wfs_sum[ int(S2_window[0]/tc):int(S2_window[1]/tc)], height=S2_height, distance=50/tc)
-        S2 = S2 + int(S2_window[0]/tc)
+        if (not S1_only):
+            S2, _ = find_peaks(wfs_sum[ int(S2_window[0]/tc):int(S2_window[1]/tc)], height=S2_height, distance=50/tc)
+            S2 = S2 + int(S2_window[0]/tc)
 
         # Search window for single PEs after the S1 peak
         S1_lim[0] = S1[0]*tc - S1_pad # Search for PEs 250ns before S1
-        S1_lim[1] = S2[0]*tc - 30     # Search up to 30 mus before S2
+
+        if (not S1_only):
+            S1_lim[1] = S2[0]*tc - 30     # Search up to 30 mus before S2
 
         # Calculate the noise of the PMT within the window
         # Use an adjustable window based on where the S1 is
@@ -336,73 +345,94 @@ with tb.open_file(filename) as file:
         for pmt_no, wf in enumerate(wfs):
             noise.append(noise_sigma*np.std(wf[int(noise_lim[0]/tc):int(noise_lim[1]/tc)]))
 
-        # Interpolation of the baseline
-        interps = GetBaselineInterp(times, wfs)
-        mean_interp_amp, std_interp_amp = GetInterpParams(interps, S2_lim)
+        if (not S1_only):
+            # Interpolation of the baseline
+            interps = GetBaselineInterp(times, wfs)
+            mean_interp_amp, std_interp_amp = GetInterpParams(interps, S2_lim)
 
-        # Correct the waveforms
-        wfs = CorrectDeconvBaseline(times, S2_lim[0], buffer_len, interps, wfs) # Correct baseline to the end of the waveform
-        
-        # corrected summed waveform
-        wfs_sum_cor = sum_wf(wfs)
+            # Correct the waveforms
+            wfs = CorrectDeconvBaseline(times, S2_lim[0], buffer_len, interps, wfs) # Correct baseline to the end of the waveform
+            
+            # corrected summed waveform
+            wfs_sum_cor = sum_wf(wfs)
 
-        # Search in the grass windows
-        # Check the baseline, if we got something really negative
-        # then the deconvolution likely failed, so skip grass calculation
-        min_baseline = min(wfs_sum_cor[int((S2_lim[0]-50)/tc):int((S2_lim[0]+100)/tc)])
-        if (min_baseline < -5):
-            pass_flag_deconv = False
-            print("Problem with deconvolution, flagging event", min_baseline)
-        else:
-            pass_flag_deconv = True
+            # Search in the grass windows
+            # Check the baseline, if we got something really negative
+            # then the deconvolution likely failed, so skip grass calculation
+            min_baseline = min(wfs_sum_cor[int((S2_lim[0]-50)/tc):int((S2_lim[0]+100)/tc)])
+            if (min_baseline < -5):
+                pass_flag_deconv = False
+                print("Problem with deconvolution, flagging event", min_baseline)
+            else:
+                pass_flag_deconv = True
 
         event_df_list = []
         S1_df      = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1")
-        S2_grass   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
-        noise_df   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
-        cathode_df = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
         
-        # Correct the peak times
-        time_cols = ["peak_time"]
+        if (not S1_only):
+            S2_grass   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
+            noise_df   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
+            cathode_df = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
+        
+            # Correct the peak times
+            time_cols = ["peak_time"]
 
-        windows = {
-            "S1":        (S1_df,      S1_lim[0] + S1_pad),
-            "S2_tail":   (S2_grass,   S2_lim[0]),
-            "noise":     (noise_df,   noise_lim[0]),
-            "cathode":   (cathode_df, cath_lim[0]),
-        }
+            windows = {
+                "S1":        (S1_df,      S1_lim[0] + S1_pad),
+                "S2_tail":   (S2_grass,   S2_lim[0]),
+                "noise":     (noise_df,   noise_lim[0]),
+                "cathode":   (cathode_df, cath_lim[0]),
+            }
 
-        for df, start in windows.values():
-            df[time_cols] = df[time_cols] - start
+            for df, start in windows.values():
+                df[time_cols] = df[time_cols] - start
+
+        # If only S1, just need to correct the S1 df
+        else:
+            S1_df["peak_time"] = S1_df["peak_time"] - S1_lim[0] + S1_pad
 
         # Combine to the dataframe
-        event_df_list.append(S1_df)
-        event_df_list.append(S2_grass)
-        event_df_list.append(noise_df)
-        event_df_list.append(cathode_df)
+        if (not S1_only):
+            event_df_list.append(S1_df)
+        else:
+            event_df_list.append(S1_df)
+            event_df_list.append(S2_grass)
+            event_df_list.append(noise_df)
+            event_df_list.append(cathode_df)
         
         # Merge all the dataframes together
         event_df_list_merge = pd.concat([d for d in event_df_list if len(d)], ignore_index=True)
 
         # Check for extra S1/S2 peaks in S1 region
-        pass_flag_S1_grass = Check_for_Peaks_in_Grass(wfs_sum, S1_lim, S1_height, S2_rebin_height)
-
-        # Check for extra S1/S2 peaks in S2 region
-        pass_flag_S2_grass = Check_for_Peaks_in_Grass(wfs_sum, S2_lim, S1_height, S2_rebin_height)
+        S1_lim_rej = S1_lim.copy()
+        S1_lim_rej[0] = S1_lim[0] + 10
+        pass_flag_S1_grass = Check_for_Peaks_in_Grass(wfs_sum, S1_lim_rej, S1_height, S2_rebin_height)
 
         # Check for extra S1/S2 peaks in noise region
         pass_flag_noise = Check_for_Peaks_in_Grass(wfs_sum, noise_lim, S1_height, S2_rebin_height)
-        
-        # Check the start of the wfs sum for really neg start
-        # This happens of there was an event just before the waveform start I think
-        pass_flag_baseline = check_summed_baseline(wfs_sum)
-        
-        # Set any global fail flags
-        event_df_list_merge["pass_deconv"]   = pass_flag_deconv
-        event_df_list_merge["pass_base"]     = pass_flag_baseline
-        event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
-        event_df_list_merge["pass_S2_grass"] = pass_flag_S2_grass
-        event_df_list_merge["pass_noise"]    = pass_flag_noise
+
+        if (not S1_only):
+            # Check for extra S1/S2 peaks in S2 region
+            pass_flag_S2_grass = Check_for_Peaks_in_Grass(wfs_sum, S2_lim, S1_height, S2_rebin_height)
+            
+            # Check the start of the wfs sum for really neg start
+            # This happens of there was an event just before the waveform start I think
+            pass_flag_baseline = check_summed_baseline(wfs_sum)
+
+        # Skip some checks if we have S1 only run or all 
+        if (not S1_only):
+            event_df_list_merge["pass_deconv"]   = True
+            event_df_list_merge["pass_base"]     = True
+            event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
+            event_df_list_merge["pass_S2_grass"] = True
+            event_df_list_merge["pass_noise"]    = pass_flag_noise
+        else:
+            # Set any global fail flags
+            event_df_list_merge["pass_deconv"]   = pass_flag_deconv
+            event_df_list_merge["pass_base"]     = pass_flag_baseline
+            event_df_list_merge["pass_S1_grass"] = pass_flag_S1_grass
+            event_df_list_merge["pass_S2_grass"] = pass_flag_S2_grass
+            event_df_list_merge["pass_noise"]    = pass_flag_noise
 
         data.append(event_df_list_merge)
 
@@ -411,10 +441,10 @@ with tb.open_file(filename) as file:
 
 print(data)
 
-outdir = f"/media/argon/HDD_8tb/Krishan/NEXT100Data/alpha/filtered/{RUN_NUMBER}/"
-os.makedirs(outdir, exist_ok=True)
+# outdir = f"/media/argon/HDD_8tb/Krishan/NEXT100Data/alpha/filtered/{RUN_NUMBER}/"
+# os.makedirs(outdir, exist_ok=True)
 
 
-with pd.HDFStore(outdir + outfilename, mode='w', complevel=5, complib='zlib') as store:
-    # Write each DataFrame to the file with a unique key
-    store.put('data', data, format='table')
+# with pd.HDFStore(outdir + outfilename, mode='w', complevel=5, complib='zlib') as store:
+#     # Write each DataFrame to the file with a unique key
+#     store.put('data', data, format='table')
