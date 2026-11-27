@@ -21,7 +21,7 @@ def sum_wf(wfs):
     return element_wise_sum
 
 # Function to get peaks and their charge in a window
-def get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, pad, window, event, tc, label):
+def get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, pad, window, event, tc, label):
     """
     thr_split   : gaps of up to this many samples below threshold are merged (0 = strict)
     peak_minlen : minimum width in samples (inclusive)
@@ -81,10 +81,11 @@ def get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 
                 "win_start": window[0],
                 "win_end": window[1],
                 "noise_thr": noise[pmt_no],
+                "S2_sum": S2_sum_PMTs[pmt_no],
                 "label": label,
             })
 
-    return pd.DataFrame(rows, columns=["event", "pmt", "pe_int", "peak_time", "peak_width", "peak_height", "win_start", "win_end", "noise_thr", "label"])
+    return pd.DataFrame(rows, columns=["event", "pmt", "pe_int", "peak_time", "peak_width", "peak_height", "win_start", "win_end", "noise_thr", "S2_sum", "label"])
 
 def ADC_to_PE(wfs, datapmt):
     conv_factors = datapmt.adc_to_pes.to_numpy()
@@ -232,6 +233,7 @@ buffer_len      = 2600             # The length of the buffer window
 S2_lim          = 1650, buffer_len # S2 time window search
 S1_pad          = 0.25             # Time to search for PEs just before the S1
 S1_only         = False            # Flag to check if we are running over an S1 only event or not
+S2_win          = 1570, 1630       # The window to integrate the S2 pulse from
 
 dead_pmts = []
 
@@ -244,6 +246,7 @@ if (RUN_NUMBER == 13850 or RUN_NUMBER == 13852 or RUN_NUMBER == 14180):
     S2_window   = 985, 1200
     cath_lim    = 1785, 1860 
     trig_time   = 1000
+    S2_win      = 970, 1030
     dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
 
 # LPR Argon no circulation
@@ -258,6 +261,7 @@ elif (RUN_NUMBER == 13859):
     S1_window   = 100, 985
     cath_lim    = 1785, 1860 
     trig_time   = 1000
+    S2_win      = 970, 1030
     dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
 
 # LPR Xe nominal (14498) and LPR Xe hot getter (14780)
@@ -366,7 +370,16 @@ with tb.open_file(filename) as file:
         for pmt_no, wf in enumerate(wfs):
             noise.append(noise_sigma*np.std(wf[int(noise_lim[0]/tc):int(noise_lim[1]/tc)]))
 
+        # Make array of -1s for S2 areas by PMT
+        S2_sum_PMTs = np.full(len(wfs), -1) 
+
         if (not S1_only):
+
+            # Get the S2 sum for each PMT
+            S2_sum_PMTs = []
+            for pmt_no, wf in enumerate(wfs):
+                S2_sum_PMTs.append(wf[int(S2_win[0]/tc):int(S2_win[1]/tc)].sum())
+
             # Interpolation of the baseline
             interps = GetBaselineInterp(times, wfs)
             mean_interp_amp, std_interp_amp = GetInterpParams(interps, S2_lim)
@@ -388,12 +401,12 @@ with tb.open_file(filename) as file:
                 pass_flag_deconv = True
 
         event_df_list = []
-        S1_df      = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1")
+        S1_df      = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, S1_lim,    evt_id, tc, "S1")
         
         if (not S1_only):
-            S2_grass   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
-            noise_df   = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
-            cathode_df = get_charge_inWindow(times, wfs, noise, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
+            S2_grass   = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
+            noise_df   = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
+            cathode_df = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
         
             # Correct the peak times
             time_cols = ["peak_time"]
