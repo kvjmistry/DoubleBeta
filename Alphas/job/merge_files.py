@@ -3,6 +3,7 @@ import os
 import glob
 import pandas as pd
 import sys
+from tqdm import tqdm
 
 # python merge_files.py RUN_NUMBER
 
@@ -25,8 +26,8 @@ print(len(file_paths))
 
 data = []
 
-for file_path in file_paths:
-    data.append(pd.read_hdf(file_path, key = 'data'))
+for file_path in tqdm(file_paths, desc="Loading HDF5 files", unit="file"):
+    data.append(pd.read_hdf(file_path, key="data"))
 
 data = pd.concat(data)
 
