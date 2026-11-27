@@ -175,6 +175,7 @@ def rebin_array(arr, bin_size):
     return np.mean(arr[:new_len * bin_size].reshape(new_len, bin_size), axis=1)
 
 # Look a the summed waveform and look for S1/S2 peaks in the grass region. 
+# Current function only searches for S1
 def Check_for_Peaks_in_Grass(wfs_sum, window, S1_height, S2_rebin_height):
 
     flag=True
@@ -183,18 +184,22 @@ def Check_for_Peaks_in_Grass(wfs_sum, window, S1_height, S2_rebin_height):
     # This will mess up the reconstruction
     peaks, _ = find_peaks(wfs_sum[ int(window[0]/tc):int(window[1]/tc)], height=S1_height, distance=30/tc)
 
-    bin_fact=100 # rebin amount
-    wfs_sum_binned = rebin_array(wfs_sum, bin_fact)
-    peaks_rebin, _ = find_peaks(wfs_sum_binned[ int(window[0]/(tc*bin_fact)):int(window[1]/(tc*bin_fact))], height=S2_rebin_height)
-    peaks_rebin = peaks_rebin*bin_fact
+    # bin_fact=100 # rebin amount
+    # wfs_sum_binned = rebin_array(wfs_sum, bin_fact)
+    # peaks_rebin, _ = find_peaks(wfs_sum_binned[ int(window[0]/(tc*bin_fact)):int(window[1]/(tc*bin_fact))], height=S2_rebin_height)
+    # peaks_rebin = peaks_rebin*bin_fact
 
-    peaks_filt = np.append(peaks, peaks_rebin)
+    # peaks_filt = np.append(peaks, peaks_rebin)
 
-    if (len(peaks_filt) > 0):
-        print(f"Found peaks in the grass region, flagging event, n S1/S2 in grass = {len(peaks_filt)}")
+    if (len(peaks) > 0):
+        print(f"Found peaks in the grass region, flagging event, n S1 in grass = {len(peaks)}")
         print("S1:", peaks*tc + window[0])
-        print("S2:", peaks_rebin*tc + window[0])
-        flag = True # I am setting this to true to turn this off. Will rely on the IC to find S2s
+        flag = False
+
+    # if (len(peaks_rebin) > 0):
+    #     print(f"Found peaks in the grass region, flagging event, n S2 in grass = {len(peaks_rebin)}")
+    #     print("S2:", peaks_rebin*tc + window[0])
+    #     flag = True # I am setting this to true to turn this off. Will rely on the IC to find S2s
 
     return flag
 
