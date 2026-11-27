@@ -459,10 +459,10 @@ print(data)
 print(f"Number of saved events: {len(data.event.unique())}")
 print(f"Saved events: {data.event.unique()}")
 
-# outdir = f"/media/argon/HDD_8tb/Krishan/NEXT100Data/alpha/filtered/{RUN_NUMBER}/"
-# os.makedirs(outdir, exist_ok=True)
+outdir = f"/media/argon/HDD_8tb/Krishan/NEXT100Data/alpha/filtered/{RUN_NUMBER}/"
+os.makedirs(outdir, exist_ok=True)
 
 
-# with pd.HDFStore(outdir + outfilename, mode='w', complevel=5, complib='zlib') as store:
-#     # Write each DataFrame to the file with a unique key
-#     store.put('data', data, format='table')
+with pd.HDFStore(outdir + outfilename, mode='w', complevel=5, complib='zlib') as store:
+    # Write each DataFrame to the file with a unique key
+    store.put('data', data, format='table')

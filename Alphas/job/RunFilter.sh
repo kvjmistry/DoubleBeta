@@ -5,7 +5,7 @@
 #SBATCH -t 0-1:00 # Maximum execution time (D-HH:MM)
 #SBATCH -o log/FILTER_%A_%a.out # Standard output
 #SBATCH -e log/FILTER_%A_%a.err # Standard error
-#SBATCH --array=1-829
+#SBATCH --array=1-326%30
 
 
 start=`date +%s`
@@ -14,11 +14,11 @@ start=`date +%s`
 echo "Setting up IC"
 source /home/argon/Projects/Krishan/IC/setup_IC.sh
 
-# RUN_NUMBER=13850 # 326
-# RUN_NUMBER=14180 # 644
-# RUN_NUMBER=14498 # 343
+RUN_NUMBER=13850 # 326%30
+# RUN_NUMBER=14180 # 644%30
+# RUN_NUMBER=14498 # 343%30
 # RUN_NUMBER=14780 # 568%15
-RUN_NUMBER=16156 # 829%15
+# RUN_NUMBER=16156 # 829%15
 
 mkdir -p /media/argon/HardDrive_8TB/Krishan/NEXT100Data/alpha/filtered/${RUN_NUMBER}/
 cd       /media/argon/HardDrive_8TB/Krishan/NEXT100Data/alpha/filtered/${RUN_NUMBER}/
@@ -28,7 +28,7 @@ input_file=$(sed -n "${SLURM_ARRAY_TASK_ID}p" /home/argon/Projects/Krishan/Doubl
 echo "Input File: $input_file"
 
 
-python /home/argon/Projects/Krishan/DoubleBeta/Alphas/notebooks/StudyWaveforms.py $input_file ${RUN_NUMBER}
+python /home/argon/Projects/Krishan/DoubleBeta/Alphas/notebooks/ExtractTailSpectra.py $input_file ${RUN_NUMBER}
 
 
 echo "FINISHED....EXITING"
