@@ -221,7 +221,6 @@ tc              = 25e-3            # Constant to convert from samples to time or
 noise_sigma     = 4                # How many STD above noise for the single PEs to be
 
 noise_lim       = list([0, 90])    # Time window to calculate the noise baseline
-cath_lim        = 2600, 2600       # Start/end window for cathode events
 trig_time       = 1600             # Expected time of the S2
 S1_lim          = list([0, 100])   # The search window for single PEs for S1 incl the S1
 S1_height       = 4                # Height to search for S1s
@@ -244,7 +243,6 @@ if (RUN_NUMBER == 13850 or RUN_NUMBER == 13852 or RUN_NUMBER == 14180):
     S1_height   = 10
     S1_window   = 100, 985
     S2_window   = 985, 1200
-    cath_lim    = 1785, 1860 
     trig_time   = 1000
     S2_win      = 970, 1030
     dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
@@ -259,7 +257,6 @@ elif (RUN_NUMBER == 13859):
     S2_lim      = 1050, buffer_len 
 
     S1_window   = 100, 985
-    cath_lim    = 1785, 1860 
     trig_time   = 1000
     S2_win      = 970, 1030
     dead_pmts   = [3, 16, 24, 36, 37, 38, 39,40, 41, 48, 53, 58]
@@ -406,7 +403,6 @@ with tb.open_file(filename) as file:
         if (not S1_only):
             S2_grass   = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, S2_lim,    evt_id, tc, "S2_tail")
             noise_df   = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, noise_lim, evt_id, tc, "noise")
-            cathode_df = get_charge_inWindow(times, wfs, noise, S2_sum_PMTs, thr_split, peak_minlen, peak_maxlen, 2, cath_lim,  evt_id, tc, "cathode")
         
             # Correct the peak times
             time_cols = ["peak_time"]
@@ -415,7 +411,6 @@ with tb.open_file(filename) as file:
                 "S1":        (S1_df,      S1_lim[0] + S1_pad),
                 "S2_tail":   (S2_grass,   S2_lim[0]),
                 "noise":     (noise_df,   noise_lim[0]),
-                "cathode":   (cathode_df, cath_lim[0]),
             }
 
             for df, start in windows.values():
@@ -430,7 +425,6 @@ with tb.open_file(filename) as file:
             event_df_list.append(S1_df)
             event_df_list.append(S2_grass)
             event_df_list.append(noise_df)
-            event_df_list.append(cathode_df)
         else:
             event_df_list.append(S1_df)
             
